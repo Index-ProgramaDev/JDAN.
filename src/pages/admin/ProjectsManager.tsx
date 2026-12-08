@@ -3,6 +3,26 @@ import { FaPlus, FaEdit, FaTrash, FaStar, FaExternalLinkAlt, FaGithub } from 're
 import { adminApi } from './adminApi';
 import type { AdminProject } from './admin.types';
 
+async function compressImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Selecione um arquivo de imagem.');
+  const source = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+    if (dataUrl.length > 2_500_000) throw new Error('A imagem ficou grande demais. Escolha uma imagem menor.');
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
 const EMPTY_FORM: Omit<AdminProject, 'id'> & { id?: string } = {
   titulo: '',
   descricao: '',
@@ -182,13 +202,34 @@ export default function ProjectsManager({ onMutate }: { onMutate?: () => void })
             </div>
 
             <div>
-              <label className="block text-xs text-white/60 mb-1">URL da Imagem</label>
+              <label className="block text-xs text-white/60 mb-1">URL da Imagem (ou envie um arquivo)</label>
               <input
                 value={editing.imagem}
                 onChange={(e) => setEditing({ ...editing, imagem: e.target.value })}
                 placeholder="https://..."
                 className="w-full rounded-xl border border-white/10 bg-[#1C1E1F] px-3.5 py-2.5 text-sm focus:border-[#70EA58] focus:outline-none"
               />
+              <input
+                type="file"
+                accept="image/*"
+                disabled={saving}
+                onChange={async (e) => {
+                  const input = e.currentTarget;
+                  const file = input.files?.[0];
+                  if (!file) return;
+                  try {
+                    const imagem = await compressImage(file);
+                    setEditing((current) => current ? { ...current, imagem } : current);
+                    setError(null);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Não foi possível carregar a imagem.');
+                  }
+                  input.value = '';
+                }}
+                className="mt-2 block w-full text-xs text-white/60 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-xs file:text-white hover:file:bg-white/15"
+              />
+              {editing.imagem && <img src={editing.imagem} alt="Prévia do projeto" className="mt-3 h-24 max-w-full rounded-lg object-contain" />}
+              <p className="mt-1 text-[11px] text-white/40">A imagem enviada é reduzida e salva com o projeto.</p>
             </div>
           </div>
 

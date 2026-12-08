@@ -1,17 +1,55 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ProjectsTree } from '../components/projetos/ProjectTree';
 import { projectCategories } from '../components/projetos/projects.data';
 import { DEFAULT_TECH_ICON, getTechIcon } from '../data/techIcons';
 import Navbar from '../components/Navbar';
+import type { ProjectCategory } from '../components/projetos/tree.types';
+
+type PublicProject = {
+  id: string; titulo: string; descricao: string; techs: string[];
+  categoria: string; github?: string; demo?: string; demo_disabled?: boolean; imagem?: string;
+};
+
+function mapProjects(projects: PublicProject[]): ProjectCategory[] {
+  return projectCategories.map((category) => ({
+    ...category,
+    projects: projects
+      .filter((project) => ({ fullstack: 'Fullstack', frontend: 'Frontend', mobile: 'Mobile', backend: 'Backend' })[category.id] === project.categoria)
+      .map((project) => ({
+        id: project.id,
+        title: project.titulo,
+        description: project.descricao,
+        stack: Array.isArray(project.techs) ? project.techs : [],
+        image: project.imagem || '',
+        links: [
+          ...(project.github && project.github !== '#' ? [{ label: 'GitHub', href: project.github }] : []),
+          ...(project.demo && project.demo !== '#' ? [{ label: 'Ver site', href: project.demo }] : project.demo_disabled ? [{ label: 'Ver site', disabled: true }] : []),
+        ],
+      })),
+  }));
+}
 
 export default function Projetos() {
   const [activeTechTooltip, setActiveTechTooltip] = useState<string | null>(null);
+  const [categories, setCategories] = useState(projectCategories);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public')
+      .then((response) => {
+        if (!response.ok) throw new Error('Falha ao carregar projetos');
+        return response.json() as Promise<{ projects?: PublicProject[] }>;
+      })
+      .then((data) => { if (active && Array.isArray(data.projects)) setCategories(mapProjects(data.projects)); })
+      .catch(() => { /* Mantém os projetos locais se a API estiver indisponível. */ });
+    return () => { active = false; };
+  }, []);
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#1b1d1f]">
       <Navbar />
       <ProjectsTree
-        categories={projectCategories}
+        categories={categories}
         renderDetails={(project, ctx) => {
           const projects = ctx.projects;
           const i = projects.findIndex((p) => p.id === project.id);
